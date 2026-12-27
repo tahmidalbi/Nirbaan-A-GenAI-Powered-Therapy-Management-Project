@@ -1,47 +1,139 @@
 # Nirbaan
 
-Nirbaan is an open-source platform for research on therapist-supervised exposure and response prevention (ERP) for obsessive-compulsive disorder (OCD). It combines multi-agent AI and retrieval-augmented generation (RAG) with tools for planning sessions, recording between-session practice, and reviewing progress.
+**A multi-agent retrieval-augmented platform for therapist-supervised OCD therapy**
 
-[Demo](https://nirbaan-frontend-6vu7.onrender.com) · [Installation](#installation) · [Evaluation](#evaluation) · [Citation](#citation) · [MIT license](LICENSE)
+Nirbaan is an open-source research platform for therapist-supervised exposure and response prevention (ERP), a behavioural treatment for obsessive-compulsive disorder (OCD). It combines multi-agent AI and retrieval-augmented generation (RAG) with tools for planning sessions, recording between-session practice, and reviewing progress. This repository accompanies the article published in *SoftwareX* 37 (2027) 103347.
+
+[Article](https://doi.org/10.1016/j.softx.2026.103347) · [Archived release](https://doi.org/10.5281/zenodo.24466067) · [Demo](https://nirbaan-frontend-6vu7.onrender.com) · [Installation](#installation) · [Evaluation](#evaluation) · [Citation](#citation) · [MIT license](LICENSE)
 
 **Project originator and lead software developer** · [Md. Tahmid Islam](https://github.com/tahmidalbi)
 
 > [!IMPORTANT]
-> Nirbaan has been evaluated with synthetic patient data. It has not undergone clinical validation or an independent security audit. Use fictional records for demonstrations and testing. Do not rely on the platform for treatment decisions or emergency assistance.
+> Nirbaan has been evaluated with synthetic data only. It has not undergone clinical validation or an independent security audit. Use fictional records for demonstrations and testing. Do not rely on the platform for treatment decisions or emergency assistance. See [Limitations](#limitations).
 
-## Platform overview
+## Contents
 
-Therapists organise exposure exercises in a graded hierarchy known as a fear ladder. Patients record symptoms, complete assignments, and track distress using the Subjective Units of Distress Scale (SUDS). Designated emergency personnel receive alerts through a separate communication channel.
+- [Motivation](#motivation)
+- [Code metadata](#code-metadata)
+- [Software description](#software-description)
+- [Installation](#installation)
+- [Illustrative example](#illustrative-example)
+- [Evaluation](#evaluation)
+- [Limitations](#limitations)
+- [Repository structure](#repository-structure)
+- [Contributors](#contributors)
+- [Citation](#citation)
+- [Contributing and support](#contributing-and-support)
+- [Acknowledgements](#acknowledgements)
+- [License](#license)
 
-The platform supports text messaging, video sessions, live transcription, and session summaries. Therapists can review individual exercises alongside self-monitoring records, homework, and weekly progress.
+## Motivation
+
+ERP depends on practice between therapy sessions, yet patients spend only a small part of each week in direct clinical contact. Symptom-logging applications record activity but offer little therapeutic guidance. General-purpose language model assistants do not inherently follow a clinical workflow, restrict retrieval to a therapist's own material, or require a therapist to approve generated clinical content.
+
+Nirbaan brings these functions together under therapist supervision. It is intended for research on digital mental health, between-session activity, and human oversight of generative AI.
+
+## Code metadata
+
+| Item | Description |
+| --- | --- |
+| Current version | v1.2 |
+| Repository | <https://github.com/tahmidalbi/Nirbaan-A-GenAI-Powered-Therapy-Management-Project> |
+| Permanent archive | [doi:10.5281/zenodo.24466067](https://doi.org/10.5281/zenodo.24466067) |
+| License | MIT |
+| Versioning system | Git |
+| Languages and services | Python, JavaScript, FastAPI, React, PostgreSQL with pgvector, Redis, Celery, LangGraph, LangChain, WebSockets, WebRTC, Docker, Ollama, and Piper |
+| Requirements | See [Requirements](#requirements) |
+| Developer documentation | This file, with separate guides for the [backend](backend/README.md), [frontend](frontend/README.md), [model training](FTSLM/README.md), and [evaluation](evaluation/README.md) |
+| Support | [das2107118@stud.kuet.ac.bd](mailto:das2107118@stud.kuet.ac.bd) |
+
+## Software description
+
+### User roles
+
+| Role | Main functions |
+| --- | --- |
+| Therapist | Registers or invites patients and emergency personnel, reviews intake forms and self-monitoring records, supervises fear ladders, uploads clinical resources, reviews ERP sessions, approves homework and imaginal exposure scripts, and holds video sessions |
+| Patient | Completes the intake form, builds a fear ladder, records symptoms, carries out ERP exercises and homework, submits weekly progress, uses approved scripts and educational material, and consults the patient assistant |
+| Emergency personnel | Receive escalation alerts in a group channel, claim them, and communicate directly with the patient |
+
+A fear ladder is a graded hierarchy of feared situations. Patients rate distress on the Subjective Units of Distress Scale (SUDS), from 0 to 100.
 
 ### AI workflows
 
-LangGraph coordinates the agents and maintains workflow state. When a therapist uploads a resource, a background worker extracts the text, divides it into passages, and indexes their embeddings in pgvector. The retrieval service filters passages by therapist identifier to keep searches within the appropriate workspace.
+Nirbaan contains five core AI subsystems. They are separate components, not a single chatbot. LangGraph coordinates each one and maintains its workflow state.
 
-| Component | Function |
+| Subsystem | Function |
 | --- | --- |
-| [Patient assistant](backend/app/NirbaanAIPatient/) | Routes messages to psychoeducation, general support, or human escalation. For psychoeducation, the assistant can search the web if two searches of the therapist’s library yield insufficient evidence. |
-| [ERP coach](backend/app/erp/ERPCoach/graph.py) | Maintains session state across 21 graph nodes. Seven live handlers respond to events such as changes in distress, requests for reassurance, and attempts to end a session. The coach also prepares the debrief and session report. |
-| [Therapist assistant](backend/app/NirbaanAITherapist/) | Combines patient records with relevant material from the therapist's library and requests clarification when needed. |
-| [Fear ladder review](backend/app/ai_ladder_review_v2/) | Compares recent self-monitoring entries with an OCD taxonomy. It presents potential gaps in the fear ladder with supporting entries for therapist review. |
-| [Imaginal exposure scripts](backend/app/ERPScriptGenerator/graph.py) | Generates a draft using a local model. A PostgreSQL checkpoint preserves the draft while the therapist reviews, edits, or requests revisions. Patients can access only approved scripts. |
-| [Education](backend/app/education/) | Generates educational material on OCD, fear ladders, exposure exercises, and relapse prevention. |
+| [Patient assistant](backend/app/NirbaanAIPatient/) | Routes each message to psychoeducation, general support, or human escalation, as described in [Message routing](#message-routing). |
+| [ERP Coach](backend/app/erp/ERPCoach/graph.py) | Guides live exposure practice without giving reassurance. The 21-node graph has separate paths for live sessions, debriefing, and reporting. Seven live handlers cover reassurance seeking, compulsion urges, avoidance, SUDS spikes, rating reminders, check-ins without a message, and general messages. |
+| [Imaginal exposure scripts](backend/app/ERPScriptGenerator/graph.py) | Drafts a script with a local model and pauses for therapist review. The therapist can approve, edit, or reject the draft. AI rewriting is limited to three attempts by default, after which the therapist must edit manually. Approved scripts are converted to audio, and patients can access only approved scripts. |
+| [Therapist assistant](backend/app/NirbaanAITherapist/) | Answers questions about a specific patient using the latest weekly progress, initial fear ladder, ERP items, and the therapist's library. It asks one clarification question when a missing detail could change the analysis. |
+| [Hidden symptom detector](backend/app/ai_ladder_review_v2/) | Compares the last 14 days of self-monitoring entries with an OCD taxonomy and suggests patterns missing from the fear ladder. Each suggestion includes its supporting entries and is presented for therapist review. |
+
+Additional AI services summarise intake forms, transcribe and analyse video sessions, and generate [educational material](backend/app/education/) on OCD, fear ladders, ERP, and relapse prevention. Homework identified in a session transcript reaches the patient only after therapist approval.
+
+### Message routing
+
+```mermaid
+flowchart TD
+    M[Patient message] --> R{Fixed crisis or<br/>human-request rule?}
+    R -- Yes --> H[Human escalation]
+    R -- No --> L{Language model router}
+    L --> P[Psychoeducation]
+    L --> S[General support]
+    L --> H
+    L -. router fails .-> H
+    P --> K[Search therapist library]
+    K --> Q{Sufficient?}
+    Q -- Yes --> A[Response]
+    Q -- No --> K2[Rewrite query and<br/>search once more]
+    K2 --> Q2{Sufficient?}
+    Q2 -- Yes --> A
+    Q2 -- No --> W[Search ten selected<br/>health websites]
+    W --> A
+    S --> C[Rewrite query and<br/>search therapist library]
+    C --> A
+    H --> V{Rule matched or<br/>verifier confirms?}
+    V -- "Yes, or verifier fails" --> E[Alert emergency personnel]
+    V -- No --> A
+    E --> A
+```
+
+- **Retrieval.** When a therapist uploads a PDF or text file, or adds a web page, a background worker extracts the text, divides it into passages, and indexes the embeddings in pgvector. Every search is filtered by therapist identifier.
+- **Web search.** Only psychoeducation uses the web fallback. Answers based on external websites carry a fixed notice. If no result is found, the assistant states that it does not have enough information.
+- **Escalation.** Fixed rules detect explicit requests for a person and clear crisis wording before any language model runs. If the verifier fails or times out, the message is escalated and the alert is marked as unconfirmed.
 
 ### Architecture
 
 | Layer | Implementation |
 | --- | --- |
-| Web application | React 19, Vite, React Router, Zustand, Axios, and Recharts |
-| API and access control | FastAPI, SQLAlchemy, JWT authentication, bcrypt, and role-based permissions |
-| Retrieval and storage | PostgreSQL 16 with pgvector for embeddings, Cloudflare R2 for uploaded resources and media |
-| AI services | LangGraph, LangChain, OpenAI models and embeddings, Ollama for local inference, and Piper for speech synthesis |
-| Background processing | Celery workers and Redis handle resource ingestion and report generation. Celery Beat schedules ERP check-ins. |
-| Real-time communication | WebSockets for messaging, signalling, and transcription, with WebRTC for video |
+| Role-based interfaces | React 19, Vite, React Router, Zustand, Axios, and Recharts |
+| Core application services | FastAPI, SQLAlchemy, JWT authentication, bcrypt, role checks, and therapist-scoped queries. WebSockets carry messaging, signalling, and transcription, and WebRTC carries video. |
+| AI and processing services | LangGraph, LangChain, OpenAI models and embeddings, Ollama for local inference, and Piper for speech synthesis. Celery and Redis run resource ingestion, intake summaries, fear ladder reviews, and ERP check-ins. |
+| Persistent data | PostgreSQL 16 for application records, pgvector for embeddings, and Cloudflare R2 for uploaded resources and media |
+
+### Federated fine-tuning
+
+The experimental [federated QLoRA pipeline](FTSLM/) fine-tunes the local script model on synthetic data. Simulated clients train low-rank adapters and share only adapter weights with the aggregation server. The base model, `mlabonne/Meta-Llama-3.1-8B-Instruct-abliterated`, declines fewer requests than the original because imaginal exposure scripts must describe feared scenarios in detail. Safety therefore relies on therapist approval of every script, not on the model.
 
 ## Installation
 
-Clone the repository and select either [Docker Compose](#docker-compose) or [local development](#local-development).
+### Requirements
+
+| Requirement | Docker Compose | Local development |
+| --- | --- | --- |
+| Runtime | Docker with Compose v2 | Python 3.11 and Node.js 20.19 or later in the 20.x series, or 22.12 or later, with npm |
+| Data services | Included | PostgreSQL 16 with pgvector, and Redis 7 |
+| Language models and embeddings | OpenAI API key | OpenAI API key |
+| Imaginal exposure scripts | [Ollama](https://ollama.com/) on the host | Ollama, and the Piper voice files |
+| Web client | Modern browser with WebRTC support | Modern browser with WebRTC support |
+
+Python and JavaScript dependencies are listed in [`backend/requirements.txt`](backend/requirements.txt) and [`frontend/package.json`](frontend/package.json). LangGraph is pinned to version 1.0.8, and later releases may require code changes.
+
+### Obtain the source code
+
+Clone the repository, then follow either [Docker Compose](#docker-compose) or [local development](#local-development). To reproduce the published results, check out the `v1.2` tag.
 
 ```bash
 git clone https://github.com/tahmidalbi/Nirbaan-A-GenAI-Powered-Therapy-Management-Project.git
@@ -52,11 +144,11 @@ Both installation methods require an OpenAI API key for the initial taxonomy emb
 
 ### Docker Compose
 
-Install Docker with Compose v2. The [Compose configuration](docker-compose.yml) runs the web application, API, PostgreSQL, Redis, a Celery worker, and Celery Beat.
+The [Compose configuration](docker-compose.yml) runs the web application, API, PostgreSQL, Redis, a Celery worker, and Celery Beat.
 
 **1. Configure the services**
 
-Create `.env.docker` in the repository root. Replace each placeholder before starting the services. Use the database password configured for the `db` service in both PostgreSQL URLs. Encode any reserved characters in the password for use in a URL.
+Create `.env.docker` in the repository root. Replace each placeholder before starting the services. In both PostgreSQL URLs, use the database password set for the `db` service in [`docker-compose.yml`](docker-compose.yml). Encode any reserved characters in the password for use in a URL.
 
 ```dotenv
 DATABASE_URL=postgresql://postgres:<db-password>@db:5432/nirbaan_db
@@ -65,11 +157,15 @@ CELERY_BROKER_URL=redis://redis:6379/0
 CELERY_RESULT_BACKEND=redis://redis:6379/0
 SECRET_KEY=<random-signing-key>
 OPENAI_API_KEY=<openai-api-key>
+OPENAI_CHAT_MODEL=gpt-5.4-2026-03-05
+LLM_MODEL=gpt-5.4-2026-03-05
 FRONTEND_URL=http://localhost:5174
 OLLAMA_BASE_URL=http://host.docker.internal:11434
 OLLAMA_MODEL=nirbaan-erp-federated
 PIPER_OUTPUT_DIR=media/imaginal_audio
 ```
+
+The two model variables select the model reported in the article. Without them, some components use a different default.
 
 Configure the [additional services](#additional-services) required for the workflows under evaluation.
 
@@ -87,7 +183,7 @@ To stop the services while retaining the named data volumes, run `docker compose
 
 ### Local development
 
-Use Python 3.11, PostgreSQL 16 with pgvector, Redis 7, and Node.js 22.12 or later with npm. The [backend Dockerfile](backend/Dockerfile) lists system dependencies and voice model downloads.
+The [backend Dockerfile](backend/Dockerfile) lists system dependencies and voice model downloads.
 
 **1. Prepare the database and backend**
 
@@ -166,7 +262,7 @@ ollama create nirbaan-erp-federated -f FTSLM/Modelfile
 ollama list
 ```
 
-The [Modelfile](FTSLM/Modelfile) identifies the model source. For Docker installations, the backend container must be able to reach the host service at `OLLAMA_BASE_URL`. The workflow also uses a hosted model to prepare and revise prompts.
+The [Modelfile](FTSLM/Modelfile) identifies the model source. For Docker installations, the backend container must be able to reach the host service at `OLLAMA_BASE_URL`. The local model writes the script, but a hosted OpenAI model first prepares and revises the prompt. The obsession, compulsion, feared consequence, and therapist feedback are therefore sent to an external service.
 
 ### Verify the installation
 
@@ -178,27 +274,82 @@ The [Modelfile](FTSLM/Modelfile) identifies the model source. For Docker install
 | [Celery status](http://localhost:8000/health/celery) | A worker responds and `tasks_registered` is `true`. |
 | [Script workflow status](http://localhost:8000/health/imaginal-generator) | Both `graph_ready` and `checkpointer_ready` are `true`. This check covers graph initialisation only. |
 
-For a functional check, select **Sign Up**, create a fictional therapist account, and add a synthetic patient record. Confirm that the record appears in the therapist dashboard.
+For a functional check, follow the [illustrative example](#illustrative-example).
+
+## Illustrative example
+
+This example follows the scenario in Section 3 of the article. Use fictional names, email addresses, and clinical details throughout. A video of the workflow is available in the article's [supplementary material](https://doi.org/10.1016/j.softx.2026.103347).
+
+1. **Create the accounts.** Select **Sign Up** to register a therapist. From the therapist dashboard, add a patient and one member of emergency personnel.
+2. **Add clinical material.** Upload a PDF or text file under **Resources** and wait until its status is **Ready**. This step requires R2 storage.
+3. **Record the intake and fear ladder.** Sign in as the patient. Complete the intake form with a history of repeated checking, add self-monitoring entries, then build a fear ladder and submit it for review.
+4. **Review the fear ladder.** As the therapist, open the fear ladder and compare any suggested missing patterns with the supporting entries before approving it.
+5. **Practise ERP.** As the patient, create an ERP item, start a session, and record SUDS ratings. Tell the ERP Coach about an urge to check again. The coach should give response-prevention guidance instead of reassurance. End the session and submit the debrief to generate the report.
+6. **Approve an imaginal script.** As the therapist, generate a script for the ERP item, then edit or approve it. Confirm that the patient can play the audio only after approval. This step requires Ollama and Piper.
+7. **Test the patient assistant.** Ask a question covered by the uploaded resource. Then send "I need to talk to a real person" and confirm that an alert appears in the emergency personnel group chat.
 
 ## Evaluation
 
-The [evaluation guide](evaluation/README.md) describes the benchmark scripts, separate evaluation database, test inputs, and recorded results. The [v1.2 archive](https://doi.org/10.5281/zenodo.24466067) provides a fixed reference for reproducing the experiments.
+Nirbaan was evaluated as a software system using synthetic patient data. The results do not measure the accuracy of generated answers or clinical outcomes. The [evaluation guide](evaluation/README.md) gives the full settings, inputs, and per-workspace results.
 
-| Evaluation | Scope and results |
-| --- | --- |
-| [Backend tests](backend/tests/) | The v1.2 suite covers 70 cases, including workspace isolation, access to script audio, therapist approval, and escalation handling. |
-| [Retrieval](evaluation/results/rag_results.json) | Across 60 questions and three workspaces, filtering by therapist retrieved the target passage in the top six for 53 questions. No filtered query returned another workspace's material. Without filtering, 46 queries did. |
-| [Message routing](evaluation/results/latency_results.json) | The benchmark contains 20 messages per route. The same 20 requests for human assistance informed both rule design and testing, limiting conclusions about unfamiliar wording. |
-| [Federated fine-tuning](evaluation/results/federated_results.json) | Four simulated clients trained QLoRA adapters on 797 synthetic examples over five rounds of federated averaging. The simulation uses neither secure aggregation nor differential privacy. |
+### Automated tests
 
-To run the backend tests, activate the backend virtual environment and run the following commands from `backend/`.
+All 70 tests in the [backend suite](backend/tests/) pass. They cover script approval and audio access, the AI rewrite limit, escalation rules and failure handling, and the use of web and rejected evidence. Language model calls are mocked. Run the tests from `backend/` with the virtual environment active.
 
 ```bash
 python -m pip install pytest httpx
 python -m pytest tests
 ```
 
-The retrieval benchmark uses a third-party book that is excluded from the distribution. Substituting a different document changes the benchmark corpus and can affect the results. The benchmarks measure software behaviour. They do not assess the accuracy of generated answers or clinical outcomes.
+### Therapist-scoped retrieval
+
+The benchmark uses 60 questions across three therapist workspaces that share one pgvector collection ([results](evaluation/results/rag_results.json)).
+
+| Measure | With therapist filter | Without filter |
+| --- | --- | --- |
+| Correct passage in the top six (Recall@6) | 88.3% | 90.0% |
+| Mean reciprocal rank | 0.854 | 0.851 |
+| Questions that retrieved another therapist's material | 0% | 76.7% |
+| Search time, median (95th percentile) | 191 (234) ms | 197 (242) ms |
+
+### Response time and routing
+
+Sixty synthetic messages were sent one at a time, 20 for each path. All were routed as intended.
+
+| Path | Median | 95th percentile |
+| --- | --- | --- |
+| [Psychoeducation](evaluation/results/latency_results.json) | 33.7 s | 51.7 s |
+| [General support](evaluation/results/latency_results.json) | 16.7 s | 19.0 s |
+| [Human escalation](evaluation/results/latency_results_human_escalation.json) | 6.5 s | 9.4 s |
+
+Fourteen of the 20 psychoeducation questions required web search. The 20 escalation messages were also used to write the escalation rules, so the result does not show how the rules handle unfamiliar wording.
+
+### Federated QLoRA
+
+Four simulated clients trained rank-16 adapters on 797 synthetic examples over five rounds of federated averaging. Held-out loss decreased from 1.975 to 0.843. Each adapter update was approximately 167.8 MB per client, per direction, per round ([results](evaluation/results/federated_results.json)).
+
+### Reproducing the benchmarks
+
+Prepare the evaluation database as described in the [evaluation guide](evaluation/README.md), then run these commands from the repository root. The benchmarks call the OpenAI API and incur charges.
+
+```bash
+python evaluation/setup_eval_db.py
+python evaluation/rag_benchmark.py
+python evaluation/latency_benchmark.py
+```
+
+One retrieval workspace was built from a published OCD self-help book. The book is third-party copyrighted material and is not covered by this project's license. To run the benchmark, supply a PDF at `backend/books/ocd_book.pdf`. A different document will change the results.
+
+## Limitations
+
+- **Clinical use.** Nirbaan is a research platform, not a validated treatment. The workflows, prompts, and taxonomy are specific to OCD and ERP.
+- **Escalation.** The rules and verifier have not been clinically validated. They can miss unusual wording or a message that needs human attention.
+- **Web content.** Search is restricted to selected health websites, but the content is not reviewed and may conflict with a patient's ERP plan or reinforce reassurance seeking.
+- **External services.** Several functions send text or audio to hosted models. Generated answers may be unsupported by the retrieved material.
+- **Federated training.** The pipeline was tested only in simulation. It uses neither secure aggregation nor differential privacy, so model updates may reveal information about the training data.
+- **Scale.** Performance under concurrent use has not been measured.
+
+Any study or deployment involving real patient data requires appropriate ethical, privacy, security, and institutional review.
 
 ## Repository structure
 
@@ -221,17 +372,40 @@ Nirbaan was developed at the Department of Computer Science and Engineering, Khu
 
 ## Citation
 
-Please cite the software version used in your research and the accompanying journal article.
+If you use Nirbaan in your research, please cite the article and the software version used. Citation metadata is also available in [`CITATION.cff`](CITATION.cff).
+
+**Article**
+
+Adit Mugdha Das<sup>+</sup>, Md. Tahmid Islam<sup>+</sup>, and Abdullah Al Noman. Nirbaan: A multi-agent retrieval-augmented platform for therapist-supervised OCD therapy. *SoftwareX* 37 (2027) 103347. [doi:10.1016/j.softx.2026.103347](https://doi.org/10.1016/j.softx.2026.103347)
+
+<sup>+</sup> Md. Tahmid Islam and Adit Mugdha Das share first authorship.
+
+```bibtex
+@article{das2027nirbaan,
+  author  = {Das, Adit Mugdha and Islam, Md. Tahmid and Al Noman, Abdullah},
+  title   = {Nirbaan: A multi-agent retrieval-augmented platform for therapist-supervised {OCD} therapy},
+  journal = {SoftwareX},
+  volume  = {37},
+  pages   = {103347},
+  year    = {2027},
+  doi     = {10.1016/j.softx.2026.103347}
+}
+```
 
 **Software**
 
-Adit Mugdha Das, Md. Tahmid Islam, and Abdullah Al Noman. *Nirbaan: A GenAI-Powered Therapy Management Platform* (v1.2). Zenodo, 2026. [doi:10.5281/zenodo.24466067](https://doi.org/10.5281/zenodo.24466067) · [Citation metadata](CITATION.cff)
+Adit Mugdha Das, Md. Tahmid Islam, and Abdullah Al Noman. *Nirbaan: A GenAI-Powered Therapy Management Platform* (v1.2). Zenodo, 2026. [doi:10.5281/zenodo.24466067](https://doi.org/10.5281/zenodo.24466067)
 
-**Journal article**
-
-Adit Mugdha Das<sup>†</sup>, Md. Tahmid Islam<sup>†</sup>, and Abdullah Al Noman. [Nirbaan: A multi-agent retrieval-augmented platform for therapist-supervised OCD therapy](https://www.sciencedirect.com/science/article/pii/S235271102600837X). *SoftwareX* (2026), 103347. [doi:10.1016/j.softx.2026.103347](https://doi.org/10.1016/j.softx.2026.103347)
-
-<sup>†</sup> Joint first authors.
+```bibtex
+@software{das2026nirbaan,
+  author    = {Das, Adit Mugdha and Islam, Md. Tahmid and Al Noman, Abdullah},
+  title     = {Nirbaan: A {GenAI}-Powered Therapy Management Platform},
+  version   = {v1.2},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24466067}
+}
+```
 
 ## Contributing and support
 
@@ -239,6 +413,10 @@ Submit bug reports and feature requests through [GitHub Issues](https://github.c
 
 For code contributions, open a pull request describing the change and the tests performed. For research enquiries, contact [Adit Mugdha Das](mailto:das2107118@stud.kuet.ac.bd).
 
+## Acknowledgements
+
+The authors acknowledge the Department of Computer Science and Engineering, KUET, for providing resources and infrastructure. The research received no specific grant and was self-funded.
+
 ## License
 
-Nirbaan is distributed under the [MIT License](LICENSE). Third-party models, datasets, and dependencies retain their respective licences.
+Nirbaan is distributed under the [MIT License](LICENSE). Third-party models, datasets, documents, and dependencies retain their respective licenses. The article is published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
