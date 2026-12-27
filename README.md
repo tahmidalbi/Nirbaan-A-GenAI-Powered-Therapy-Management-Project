@@ -338,8 +338,6 @@ python evaluation/rag_benchmark.py
 python evaluation/latency_benchmark.py
 ```
 
-One retrieval workspace was built from a published OCD self-help book. The book is third-party copyrighted material and is not covered by this project's license. To run the benchmark, supply a PDF at `backend/books/ocd_book.pdf`. A different document will change the results.
-
 ## Limitations
 
 - **Clinical use.** Nirbaan is a research platform, not a validated treatment. The workflows, prompts, and taxonomy are specific to OCD and ERP.
